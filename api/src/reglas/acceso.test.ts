@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { puedeVerPedido } from './acceso';
+import { puedeVerPedido } from './acceso.js';
 
 describe('puedeVerPedido: solo los de la propia cooperativa', () => {
   const usuario = { id: 1, cooperativaId: 7 };
@@ -10,5 +10,9 @@ describe('puedeVerPedido: solo los de la propia cooperativa', () => {
 
   it('no permite ver un pedido de otra cooperativa', () => {
     expect(puedeVerPedido(usuario, { id: 43, cooperativaId: 8 })).toBe(false);
+  });
+
+  it('un usuario sin cooperativa no ve ningún pedido', () => {
+    expect(puedeVerPedido({ id: 2, cooperativaId: null }, { id: 43, cooperativaId: 8 })).toBe(false);
   });
 });

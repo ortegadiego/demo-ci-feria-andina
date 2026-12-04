@@ -1,0 +1,17 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: feria-andina-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: solo-local
+      POSTGRES_DB: feria
+    ports:
+      - '5432:5432'
+    volumes:
+      - feria-andina-datos:/var/lib/postgresql/data
+      - ./api/sql:/docker-entrypoint-initdb.d:ro
+
+volumes:
+  feria-andina-datos:

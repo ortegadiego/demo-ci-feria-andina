@@ -1,14 +1,14 @@
 {
-  "name": "feria-andina-ci",
+  "name": "feria-andina",
   "private": true,
   "version": "0.1.0",
-  "type": "module",
+  "description": "MVP de la Feria Andina: catálogo y pedidos de cooperativas.",
   "scripts": {
-    "lint": "tsc --noEmit",
-    "test": "vitest run"
-  },
-  "devDependencies": {
-    "typescript": "^5.0.0",
-    "vitest": "^5.0.0"
+    "instalar": "npm --prefix api ci && npm --prefix web ci",
+    "dev:api": "npm --prefix api run dev",
+    "dev:web": "npm --prefix web run dev",
+    "typecheck": "npm --prefix api run typecheck && npm --prefix web run typecheck",
+    "test": "npm --prefix api test && npm --prefix web test",
+    "lint": "npm run typecheck"
   }
 }

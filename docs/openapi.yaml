@@ -1,0 +1,679 @@
+openapi: 3.0.3
+info:
+  title: API de Feria Andina
+  version: 1.0.0
+  description: |
+    Contrato de la API del MVP de Feria Andina.
+
+    - Los endpoints marcados con `bearerAuth` requieren `Authorization: Bearer <token>`.
+    - Los errores usan siempre la forma `{ "error": { "mensaje": "...", "codigo": "..." } }`.
+    - Una cooperativa solo puede ver y modificar sus propios productos, pedidos y ventas.
+      Los datos de otra cooperativa responden `404` para no revelar que existen.
+servers:
+  - url: http://localhost:3001
+    description: Desarrollo local
+
+tags:
+  - name: Autenticación
+  - name: Cooperativas
+  - name: Productos
+  - name: Pedidos
+  - name: Ventas
+  - name: Sistema
+
+paths:
+  /salud:
+    get:
+      tags: [Sistema]
+      summary: Estado del servicio
+      responses:
+        '200':
+          description: Servicio y base disponibles
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  estado:
+                    type: string
+                    example: ok
+
+  /auth/login:
+    post:
+      tags: [Autenticación]
+      summary: Inicia sesión y devuelve un token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, clave]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: rosa@manosdelaquebrada.test
+                clave:
+                  type: string
+                  example: feria1234
+      responses:
+        '200':
+          description: Sesión iniciada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sesion'
+        '400':
+          $ref: '#/components/responses/DatosInvalidos'
+        '401':
+          description: Email o clave incorrectos (mismo cuerpo en ambos casos)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/salir:
+    post:
+      tags: [Autenticación]
+      summary: Cierra la sesión actual
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Sesión cerrada
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+
+  /auth/yo:
+    get:
+      tags: [Autenticación]
+      summary: Devuelve el usuario de la sesión
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Usuario autenticado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  usuario:
+                    $ref: '#/components/schemas/Usuario'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+
+  /cooperativas:
+    get:
+      tags: [Cooperativas]
+      summary: Lista las cooperativas
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Cooperativas ordenadas por nombre
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cooperativas:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Cooperativa'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+
+  /productos:
+    get:
+      tags: [Productos]
+      summary: Catálogo de productos
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: cooperativaId
+          in: query
+          required: false
+          description: Filtra por cooperativa
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Productos (todas las cooperativas o una sola)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  productos:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Producto'
+        '400':
+          $ref: '#/components/responses/DatosInvalidos'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+    post:
+      tags: [Productos]
+      summary: Publica un producto en la cooperativa del usuario
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatosProducto'
+      responses:
+        '201':
+          description: Producto creado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  producto:
+                    $ref: '#/components/schemas/Producto'
+        '400':
+          $ref: '#/components/responses/DatosInvalidos'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/SinPermiso'
+
+  /productos/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+    put:
+      tags: [Productos]
+      summary: Edita un producto propio
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatosProducto'
+      responses:
+        '200':
+          description: Producto actualizado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  producto:
+                    $ref: '#/components/schemas/Producto'
+        '400':
+          $ref: '#/components/responses/DatosInvalidos'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/SinPermiso'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    delete:
+      tags: [Productos]
+      summary: Borra un producto propio
+      description: |
+        No se puede borrar un producto que ya está en un pedido: responde `409 PRODUCTO_CON_PEDIDOS`.
+        En ese caso conviene dejarlo con stock 0.
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Producto borrado
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/SinPermiso'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: El producto tiene pedidos asociados
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  mensaje: 'El producto tiene pedidos asociados: no se puede borrar. Dejalo con stock 0.'
+                  codigo: PRODUCTO_CON_PEDIDOS
+
+  /pedidos:
+    get:
+      tags: [Pedidos]
+      summary: Lista los pedidos visibles para el usuario
+      description: El comprador ve sus propias compras; la cooperativa ve los pedidos que le hicieron.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Pedidos, del más nuevo al más viejo
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pedidos:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Pedido'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+    post:
+      tags: [Pedidos]
+      summary: Crea un pedido
+      description: |
+        Solo compradores. Todos los productos deben ser de la misma cooperativa.
+        El stock se bloquea dentro de una transacción: si falta stock no se crea nada y se responde `409`.
+        El descuento por volumen se aplica por línea (5 % desde 10 unidades, 10 % desde 50).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [productoId, cantidad]
+                    properties:
+                      productoId:
+                        type: integer
+                        minimum: 1
+                      cantidad:
+                        type: integer
+                        minimum: 1
+            example:
+              items:
+                - productoId: 1
+                  cantidad: 2
+      responses:
+        '201':
+          description: Pedido creado en estado `recibido`
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pedido:
+                    $ref: '#/components/schemas/Pedido'
+        '400':
+          $ref: '#/components/responses/DatosInvalidos'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/SinPermiso'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: No hay stock suficiente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  mensaje: 'No hay stock suficiente de "Manta de lana de oveja".'
+                  codigo: SIN_STOCK
+
+  /pedidos/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+    get:
+      tags: [Pedidos]
+      summary: Detalle de un pedido propio
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Pedido
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pedido:
+                    $ref: '#/components/schemas/Pedido'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+
+  /pedidos/{id}/estado:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+    patch:
+      tags: [Pedidos]
+      summary: Avanza el estado de un pedido propio
+      description: |
+        Solo cooperativas. El avance es `recibido → preparado → entregado`; no se puede retroceder ni saltear.
+        Repetir el estado actual es válido y registra la fecha del último cambio.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estado]
+              properties:
+                estado:
+                  $ref: '#/components/schemas/EstadoPedido'
+      responses:
+        '200':
+          description: Pedido actualizado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pedido:
+                    $ref: '#/components/schemas/Pedido'
+        '400':
+          $ref: '#/components/responses/DatosInvalidos'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/SinPermiso'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          description: Transición de estado no permitida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  mensaje: 'No se puede pasar de "entregado" a "preparado".'
+                  codigo: TRANSICION_INVALIDA
+
+  /ventas:
+    get:
+      tags: [Ventas]
+      summary: Panel de ventas de la cooperativa
+      description: Solo cooperativas. Agrupa unidades y total por producto y por mes (`YYYY-MM`).
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Ventas de la cooperativa del usuario
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ventas'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/SinPermiso'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+
+  responses:
+    DatosInvalidos:
+      description: Datos inválidos
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              mensaje: 'El campo "nombre" es obligatorio.'
+              codigo: DATOS_INVALIDOS
+    NoAutenticado:
+      description: Falta el token o la sesión venció
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              mensaje: Credenciales inválidas.
+              codigo: NO_AUTENTICADO
+    SinPermiso:
+      description: El rol no puede hacer esta acción
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              mensaje: No tenés permiso para esta acción.
+              codigo: SIN_PERMISO
+    NoEncontrado:
+      description: El recurso no existe o es de otra cooperativa
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              mensaje: Pedido no encontrado.
+              codigo: NO_ENCONTRADO
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [mensaje]
+          properties:
+            mensaje:
+              type: string
+            codigo:
+              type: string
+              example: DATOS_INVALIDOS
+
+    Rol:
+      type: string
+      enum: [cooperativa, comprador]
+
+    Usuario:
+      type: object
+      required: [id, nombre, email, rol, cooperativaId]
+      properties:
+        id:
+          type: integer
+        nombre:
+          type: string
+        email:
+          type: string
+          format: email
+        rol:
+          $ref: '#/components/schemas/Rol'
+        cooperativaId:
+          type: integer
+          nullable: true
+          description: Solo para el rol cooperativa; el comprador tiene `null`.
+
+    Sesion:
+      type: object
+      required: [token, usuario]
+      properties:
+        token:
+          type: string
+        usuario:
+          $ref: '#/components/schemas/Usuario'
+
+    Cooperativa:
+      type: object
+      required: [id, nombre, descripcion]
+      properties:
+        id:
+          type: integer
+        nombre:
+          type: string
+        descripcion:
+          type: string
+
+    Producto:
+      type: object
+      required: [id, cooperativaId, cooperativaNombre, nombre, descripcion, precio, stock]
+      properties:
+        id:
+          type: integer
+        cooperativaId:
+          type: integer
+        cooperativaNombre:
+          type: string
+        nombre:
+          type: string
+        descripcion:
+          type: string
+        precio:
+          type: number
+          format: double
+          example: 45000
+        stock:
+          type: integer
+          minimum: 0
+
+    DatosProducto:
+      type: object
+      required: [nombre, precio, stock]
+      properties:
+        nombre:
+          type: string
+          maxLength: 200
+        descripcion:
+          type: string
+          maxLength: 500
+        precio:
+          type: number
+          format: double
+          minimum: 0
+        stock:
+          type: integer
+          minimum: 0
+
+    EstadoPedido:
+      type: string
+      enum: [recibido, preparado, entregado]
+
+    ItemPedido:
+      type: object
+      required: [productoId, nombre, precioUnitario, descuento, cantidad, subtotal]
+      properties:
+        productoId:
+          type: integer
+        nombre:
+          type: string
+          description: Nombre copiado al momento de la compra.
+        precioUnitario:
+          type: number
+          format: double
+        descuento:
+          type: number
+          format: double
+          example: 0.05
+        cantidad:
+          type: integer
+        subtotal:
+          type: number
+          format: double
+
+    Pedido:
+      type: object
+      required:
+        [id, cooperativaId, cooperativaNombre, compradorId, compradorNombre, estado, total, creadoEn, actualizadoEn, items]
+      properties:
+        id:
+          type: integer
+        cooperativaId:
+          type: integer
+        cooperativaNombre:
+          type: string
+        compradorId:
+          type: integer
+        compradorNombre:
+          type: string
+        estado:
+          $ref: '#/components/schemas/EstadoPedido'
+        total:
+          type: number
+          format: double
+        creadoEn:
+          type: string
+          format: date-time
+        actualizadoEn:
+          type: string
+          format: date-time
+          description: Fecha y hora del último cambio de estado.
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemPedido'
+
+    VentaProducto:
+      type: object
+      required: [productoId, nombre, unidades, total]
+      properties:
+        productoId:
+          type: integer
+        nombre:
+          type: string
+        unidades:
+          type: integer
+        total:
+          type: number
+          format: double
+
+    VentaMes:
+      type: object
+      required: [mes, unidades, total]
+      properties:
+        mes:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          example: '2026-12'
+        unidades:
+          type: integer
+        total:
+          type: number
+          format: double
+
+    Ventas:
+      type: object
+      required: [porProducto, porMes]
+      properties:
+        porProducto:
+          type: array
+          items:
+            $ref: '#/components/schemas/VentaProducto'
+        porMes:
+          type: array
+          items:
+            $ref: '#/components/schemas/VentaMes'
